@@ -1,0 +1,364 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>ProCam 4K - Ultimate Edition</title>
+    <style>
+        :root {
+            --accent: #ffcc00; 
+            --danger: #ff3b30;
+            --glass: rgba(0, 0, 0, 0.6);
+        }
+
+        body, html { 
+            margin: 0; padding: 0; width: 100%; height: 100%; 
+            background: #000; color: white; font-family: 'Segoe UI', sans-serif; 
+            overflow: hidden; user-select: none;
+        }
+
+        .viewport {
+            position: relative; width: 100vw; height: 100vh;
+            display: flex; justify-content: center; align-items: center;
+        }
+
+        #video-preview {
+            width: 100%; height: 100%; object-fit: cover;
+            transition: transform 0.2s ease-out, filter 0.5s ease;
+        }
+
+        /* شبكة التصوير */
+        .grid-overlay {
+            position: absolute; top: 0; left: 0; width: 100%; height: 100%;
+            background-image: 
+                linear-gradient(to right, transparent 33.33%, rgba(255,255,255,0.4) 33.33%, rgba(255,255,255,0.4) calc(33.33% + 1px), transparent calc(33.33% + 1px), transparent 66.66%, rgba(255,255,255,0.4) 66.66%, rgba(255,255,255,0.4) calc(66.66% + 1px), transparent calc(66.66% + 1px)),
+                linear-gradient(to bottom, transparent 33.33%, rgba(255,255,255,0.4) 33.33%, rgba(255,255,255,0.4) calc(33.33% + 1px), transparent calc(33.33% + 1px), transparent 66.66%, rgba(255,255,255,0.4) 66.66%, rgba(255,255,255,0.4) calc(66.66% + 1px), transparent calc(66.66% + 1px));
+            pointer-events: none; display: none; z-index: 2;
+        }
+
+        .face-scanner {
+            position: absolute; width: 150px; height: 150px;
+            border: 2px solid var(--accent); border-radius: 10px;
+            display: none; pointer-events: none; z-index: 5;
+            box-shadow: 0 0 20px rgba(255, 204, 0, 0.4);
+            transition: all 0.5s ease;
+        }
+
+        .face-scanner::before {
+            content: "FACE ID: ACTIVE";
+            position: absolute; top: -25px; left: 0;
+            font-size: 10px; color: var(--accent); font-weight: bold;
+        }
+
+        .zoom-control {
+            position: absolute; right: 20px; top: 50%;
+            transform: translateY(-50%);
+            display: flex; flex-direction: column; align-items: center;
+            gap: 15px; z-index: 10; pointer-events: auto;
+        }
+
+        #zoom-range {
+            appearance: none; width: 150px; height: 4px;
+            background: rgba(255,255,255,0.3); border-radius: 2px;
+            transform: rotate(-90deg); cursor: pointer;
+        }
+
+        #zoom-range::-webkit-slider-thumb {
+            appearance: none; width: 15px; height: 15px;
+            background: white; border-radius: 50%; border: 2px solid var(--accent);
+        }
+
+        .hud-top {
+            position: absolute; top: 30px; width: 90%;
+            display: flex; justify-content: space-between; z-index: 10;
+            pointer-events: auto;
+        }
+
+        .stat { 
+            background: var(--glass); padding: 5px 12px; 
+            border-radius: 5px; font-size: 11px; letter-spacing: 1px;
+            cursor: pointer;
+        }
+
+        .hud-bottom {
+            position: absolute; bottom: 0; width: 100%;
+            background: linear-gradient(transparent, rgba(0,0,0,0.9));
+            padding-bottom: 40px; z-index: 10;
+        }
+
+        .mode-selector {
+            display: flex; justify-content: center; gap: 20px;
+            margin-bottom: 25px; pointer-events: auto;
+        }
+
+        .mode { font-size: 13px; color: #888; cursor: pointer; transition: 0.3s; }
+        .mode.active { color: var(--accent); font-weight: bold; transform: scale(1.2); }
+
+        .main-controls {
+            display: flex; justify-content: space-around; align-items: center;
+            pointer-events: auto;
+        }
+
+        .shutter-btn {
+            width: 80px; height: 80px; background: white;
+            border-radius: 50%; border: 6px solid rgba(255,255,255,0.2);
+            box-shadow: 0 0 15px rgba(0,0,0,0.5); cursor: pointer;
+            transition: all 0.2s;
+        }
+
+        .shutter-btn:active { transform: scale(0.9); }
+
+        .record-btn {
+            width: 80px; height: 80px; background: var(--danger);
+            border-radius: 50%; border: 6px solid rgba(255,255,255,0.2);
+            display: flex; justify-content: center; align-items: center;
+            cursor: pointer; transition: all 0.2s;
+        }
+
+        .recording-icon { 
+            width: 25px; height: 25px; background: white; 
+            border-radius: 4px; display: none; 
+        }
+
+        .is-recording .recording-icon { 
+            display: block; animation: pulse 1s infinite; 
+            border-radius: 10%; /* يتحول لمربع عند التسجيل */
+        }
+
+        /* زر قلب الكاميرا */
+        .icon-btn {
+            background: var(--glass); border: none; color: white;
+            width: 45px; height: 45px; border-radius: 50%;
+            font-size: 18px; cursor: pointer;
+            display: flex; justify-content: center; align-items: center;
+        }
+
+        @keyframes pulse { 0% { transform: scale(1); } 50% { transform: scale(1.2); } 100% { transform: scale(1); } }
+    </style>
+</head>
+<body>
+
+<div class="viewport">
+    <video id="video-preview" autoplay playsinline muted></video>
+    <div id="grid-overlay" class="grid-overlay"></div>
+    <div id="face-box" class="face-scanner"></div>
+    
+    <div class="zoom-control">
+        <span style="font-size: 10px;">5x</span>
+        <input type="range" id="zoom-range" min="1" max="5" step="0.1" value="1">
+        <span style="font-size: 10px;">1x</span>
+    </div>
+
+    <div class="hud-top">
+        <div class="stat" onclick="toggleGrid()">الشبكة ▦</div>
+        <div id="timer" style="color: var(--danger); font-weight: bold; display: none; background: var(--glass); padding: 5px 12px; border-radius: 5px;">00:00</div>
+        <div class="stat">RAW 4K</div>
+    </div>
+
+    <div class="hud-bottom">
+        <div class="mode-selector">
+            <span class="mode" onclick="changeMode('night', this)">ليلي</span>
+            <span class="mode active" onclick="changeMode('photo', this)">صورة</span>
+            <span class="mode" onclick="changeMode('video', this)">فيديو</span>
+            <span class="mode" onclick="changeMode('portrait', this)">بورتريه</span>
+        </div>
+
+        <div class="main-controls">
+            <button class="icon-btn" onclick="toggleCamera()">🔄</button>
+            <button class="shutter-btn" id="shutter" onclick="takeAction()">
+                <div class="recording-icon"></div>
+            </button>
+            <div style="width: 45px;"></div> </div>
+    </div>
+</div>
+
+<script>
+    const video = document.getElementById('video-preview');
+    const zoomSlider = document.getElementById('zoom-range');
+    const faceBox = document.getElementById('face-box');
+    const timerDisplay = document.getElementById('timer');
+    const shutter = document.getElementById('shutter');
+    const gridOverlay = document.getElementById('grid-overlay');
+    
+    let currentMode = 'photo';
+    let isRecording = false;
+    let currentStream = null;
+    let facingMode = "environment"; // الكاميرا الخلفية افتراضياً
+    
+    // متغيرات التسجيل
+    let mediaRecorder;
+    let recordedChunks = [];
+    let timerInterval;
+    let secondsRecorded = 0;
+
+    // تشغيل الكاميرا
+    async function init() {
+        if (currentStream) {
+            currentStream.getTracks().forEach(track => track.stop());
+        }
+
+        try {
+            currentStream = await navigator.mediaDevices.getUserMedia({
+                video: { 
+                    facingMode: facingMode,
+                    width: { ideal: 3840 }, 
+                    height: { ideal: 2160 } 
+                },
+                audio: true
+            });
+            video.srcObject = currentStream;
+            
+            // في حال قلب الكاميرا للأمامية (سيلفي)، نعكس الفيديو كالمرايا
+            video.style.transform = facingMode === "user" ? `scaleX(-1) scale(${zoomSlider.value})` : `scale(${zoomSlider.value})`;
+            
+            setTimeout(simulateFaceDetection, 2000);
+        } catch (e) { 
+            alert("تعذر الوصول إلى الكاميرا. يرجى التأكد من إعطاء الصلاحيات."); 
+        }
+    }
+
+    // قلب الكاميرا
+    function toggleCamera() {
+        facingMode = facingMode === "environment" ? "user" : "environment";
+        init();
+    }
+
+    // تفعيل/إلغاء الشبكة
+    function toggleGrid() {
+        gridOverlay.style.display = gridOverlay.style.display === 'block' ? 'none' : 'block';
+    }
+
+    // نظام الزووم
+    zoomSlider.addEventListener('input', (e) => {
+        const val = e.target.value;
+        const mirror = facingMode === "user" ? "scaleX(-1)" : "";
+        video.style.transform = `${mirror} scale(${val})`;
+    });
+
+    // تبديل الأوضاع
+    function changeMode(mode, el) {
+        if (isRecording) return; // لا تسمح بتغيير الوضع أثناء التسجيل
+
+        currentMode = mode;
+        document.querySelectorAll('.mode').forEach(m => m.classList.remove('active'));
+        el.classList.add('active');
+
+        // تغيير شكل الزر
+        if(mode === 'video') {
+            shutter.className = 'record-btn';
+        } else {
+            shutter.className = 'shutter-btn';
+        }
+
+        // تأثيرات بصرية للأوضاع
+        if(mode === 'night') video.style.filter = "brightness(1.5) contrast(1.2)";
+        else if(mode === 'portrait') video.style.filter = "saturate(1.2) contrast(1.1) blur(0.5px)";
+        else video.style.filter = "none";
+    }
+
+    // تنفيذ الحركة (تصوير أو تسجيل)
+    function takeAction() {
+        if(currentMode === 'video') {
+            toggleRecording();
+        } else {
+            takePhoto();
+        }
+    }
+
+    // التقاط الصورة الحقيقية وتحميلها
+    function takePhoto() {
+        // تأثير الفلاش
+        document.body.style.opacity = '0.3';
+        setTimeout(() => document.body.style.opacity = '1', 100);
+
+        const canvas = document.createElement('canvas');
+        canvas.width = video.videoWidth;
+        canvas.height = video.videoHeight;
+        const ctx = canvas.getContext('2d');
+
+        // تطبيق الفلاتر على الصورة المحفوظة
+        if(currentMode === 'night') ctx.filter = "brightness(1.5) contrast(1.2)";
+        if(currentMode === 'portrait') ctx.filter = "saturate(1.2) contrast(1.1)";
+        
+        // عكس الصورة إذا كانت الكاميرا أمامية
+        if (facingMode === "user") {
+            ctx.translate(canvas.width, 0);
+            ctx.scale(-1, 1);
+        }
+
+        ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+
+        // تحميل الصورة
+        const link = document.createElement('a');
+        link.download = `ProCam_${Date.now()}.jpg`;
+        link.href = canvas.toDataURL('image/jpeg', 0.9);
+        link.click();
+    }
+
+    // تسجيل الفيديو الحقيقي
+    function toggleRecording() {
+        if (!isRecording) {
+            // بدء التسجيل
+            recordedChunks = [];
+            mediaRecorder = new MediaRecorder(currentStream, { mimeType: 'video/webm' });
+            
+            mediaRecorder.ondataavailable = event => {
+                if (event.data.size > 0) recordedChunks.push(event.data);
+            };
+
+            mediaRecorder.onstop = () => {
+                const blob = new Blob(recordedChunks, { type: 'video/webm' });
+                const url = URL.createObjectURL(blob);
+                const link = document.createElement('a');
+                link.download = `ProCam_Video_${Date.now()}.webm`;
+                link.href = url;
+                link.click();
+            };
+
+            mediaRecorder.start();
+            isRecording = true;
+            shutter.classList.add('is-recording');
+            startTimer();
+        } else {
+            // إيقاف التسجيل
+            mediaRecorder.stop();
+            isRecording = false;
+            shutter.classList.remove('is-recording');
+            stopTimer();
+        }
+    }
+
+    // مؤقت التسجيل
+    function startTimer() {
+        secondsRecorded = 0;
+        timerDisplay.style.display = 'block';
+        timerDisplay.textContent = "00:00";
+        timerInterval = setInterval(() => {
+            secondsRecorded++;
+            const mins = String(Math.floor(secondsRecorded / 60)).padStart(2, '0');
+            const secs = String(secondsRecorded % 60).padStart(2, '0');
+            timerDisplay.textContent = `${mins}:${secs}`;
+        }, 1000);
+    }
+
+    function stopTimer() {
+        clearInterval(timerInterval);
+        timerDisplay.style.display = 'none';
+    }
+
+    // محاكاة تتبع الوجه 
+    function simulateFaceDetection() {
+        faceBox.style.display = 'block';
+        setInterval(() => {
+            const x = 30 + Math.random() * 40; // حدود أضيق لتبدو واقعية
+            const y = 20 + Math.random() * 40;
+            faceBox.style.left = x + '%';
+            faceBox.style.top = y + '%';
+        }, 2500);
+    }
+
+    // تشغيل التطبيق
+    init();
+</script>
+</body>
+</html>
